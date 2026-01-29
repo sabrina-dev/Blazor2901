@@ -1,0 +1,400 @@
+@page "/tickets"
+@inject HttpClient Http
+@rendermode InteractiveServer
+
+<PageTitle>Book Your Move</PageTitle>
+
+<div class="tickets-container">
+    <h1>Book Your Move</h1>
+    <p class="subtitle">Select your tickets below. Adults: max 4 (€10 each). Children: max 5 (€5 each, requires at least 1 adult). Family: 2 adults + 3 children (€30).</p>
+
+    <div class="ticket-selectors">
+        <!-- Adult Tickets -->
+        <div class="ticket-card">
+            <div class="ticket-header">
+                <h3>Adult Tickets</h3>
+                <span class="price">€10 each</span>
+            </div>
+            <p class="constraint">Maximum 4 tickets</p>
+            <div class="selector">
+                <button class="btn-decrement" @onclick="DecrementAdults" disabled="@(adults == 0)">-</button>
+                <span class="count">@adults</span>
+                <button class="btn-increment" @onclick="IncrementAdults" disabled="@(adults >= 4)">+</button>
+            </div>
+            @if (adults >= 4)
+            {
+                <p class="warning">Maximum adult tickets reached</p>
+            }
+        </div>
+
+        <!-- Child Tickets -->
+        <div class="ticket-card">
+            <div class="ticket-header">
+                <h3>Child Tickets</h3>
+                <span class="price">€5 each</span>
+            </div>
+            <p class="constraint">Maximum 5 tickets (requires 1 adult)</p>
+            <div class="selector">
+                <button class="btn-decrement" @onclick="DecrementChildren" disabled="@(children == 0)">-</button>
+                <span class="count">@children</span>
+                <button class="btn-increment" @onclick="IncrementChildren" disabled="@(children >= 5 || adults == 0)">+</button>
+            </div>
+            @if (children >= 5)
+            {
+                <p class="warning">Maximum child tickets reached</p>
+            }
+            @if (adults == 0 && children == 0)
+            {
+                <p class="warning">Add at least 1 adult to book child tickets</p>
+            }
+        </div>
+
+        <!-- Family Tickets -->
+        <div class="ticket-card">
+            <div class="ticket-header">
+                <h3>Family Tickets</h3>
+                <span class="price">€30 each</span>
+            </div>
+            <p class="constraint">2 adults + 3 children per ticket</p>
+            <div class="selector">
+                <button class="btn-decrement" @onclick="DecrementFamilies" disabled="@(families == 0)">-</button>
+                <span class="count">@families</span>
+                <button class="btn-increment" @onclick="IncrementFamilies">+</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary Section -->
+    <div class="summary-card">
+        <h2>Summary</h2>
+        <div class="summary-lines">
+            @if (adults > 0)
+            {
+                <div class="summary-line">
+                    <span>Adult tickets (@adults × €10)</span>
+                    <span class="amount">€@adultTotal</span>
+                </div>
+            }
+            @if (children > 0)
+            {
+                <div class="summary-line">
+                    <span>Child tickets (@children × €5)</span>
+                    <span class="amount">€@childTotal</span>
+                </div>
+            }
+            @if (families > 0)
+            {
+                <div class="summary-line">
+                    <span>Family tickets (@families × €30)</span>
+                    <span class="amount">€@familyTotal</span>
+                </div>
+            }
+            <hr />
+            <div class="summary-line total">
+                <span><strong>Total Price</strong></span>
+                <span class="amount"><strong>€@localTotal</strong></span>
+            </div>
+        </div>
+
+        <button class="btn-confirm" @onclick="ConfirmSelection" disabled="@isSubmitting">
+            @if (isSubmitting)
+            {
+                <span>Processing...</span>
+            }
+            else
+            {
+                <span>Confirm Selection</span>
+            }
+        </button>
+
+        @if (!string.IsNullOrEmpty(message))
+        {
+            <div class="@($"message {messageClass}")">
+                @message
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private int adults = 0;
+    private int children = 0;
+    private int families = 0;
+    private string? message;
+    private string messageClass = "";
+    private bool isSubmitting = false;
+
+    private int adultTotal => adults * 10;
+    private int childTotal => children * 5;
+    private int familyTotal => families * 30;
+    private int localTotal => adultTotal + childTotal + familyTotal;
+
+    private void IncrementAdults()
+    {
+        if (adults < 4) adults++;
+    }
+
+    private void DecrementAdults()
+    {
+        if (adults > 0)
+        {
+            adults--;
+            // If no adults and there are children, reset children
+            if (adults == 0 && children > 0)
+            {
+                children = 0;
+            }
+        }
+    }
+
+    private void IncrementChildren()
+    {
+        if (children < 5 && adults > 0) children++;
+    }
+
+    private void DecrementChildren()
+    {
+        if (children > 0) children--;
+    }
+
+    private void IncrementFamilies()
+    {
+        families++;
+    }
+
+    private void DecrementFamilies()
+    {
+        if (families > 0) families--;
+    }
+
+    private async Task ConfirmSelection()
+    {
+        message = null;
+        isSubmitting = true;
+
+        try
+        {
+            var response = await Http.PostAsJsonAsync("http://localhost:3000/api/tickets/quote", new
+            {
+                adults,
+                children,
+                families
+            });
+
+            if (response.IsSuccessStatusCode)
+            {
+                var result = await response.Content.ReadFromJsonAsync<QuoteResponse>();
+                message = $"Booking confirmed! Total: €{result?.total}";
+                messageClass = "success";
+            }
+            else
+            {
+                var error = await response.Content.ReadFromJsonAsync<ErrorResponse>();
+                message = string.Join(", ", error?.errors ?? new[] { "An error occurred" });
+                messageClass = "error";
+            }
+        }
+        catch (Exception ex)
+        {
+            message = $"Error: {ex.Message}. Make sure the backend server is running on http://localhost:3000";
+            messageClass = "error";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+
+    private class QuoteResponse
+    {
+        public int adultTotal { get; set; }
+        public int childTotal { get; set; }
+        public int familyTotal { get; set; }
+        public int total { get; set; }
+        public string[] errors { get; set; } = Array.Empty<string>();
+    }
+
+    private class ErrorResponse
+    {
+        public string[] errors { get; set; } = Array.Empty<string>();
+    }
+}
+
+<style>
+    .tickets-container {
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 2rem;
+    }
+
+    h1 {
+        color: #333;
+        margin-bottom: 0.5rem;
+    }
+
+    .subtitle {
+        color: #666;
+        margin-bottom: 2rem;
+        line-height: 1.6;
+    }
+
+    .ticket-selectors {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+        gap: 1.5rem;
+        margin-bottom: 2rem;
+    }
+
+    .ticket-card {
+        background: #f8f9fa;
+        border: 1px solid #dee2e6;
+        border-radius: 8px;
+        padding: 1.5rem;
+    }
+
+    .ticket-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.5rem;
+    }
+
+    .ticket-header h3 {
+        margin: 0;
+        font-size: 1.2rem;
+        color: #333;
+    }
+
+    .price {
+        font-weight: bold;
+        color: #0066cc;
+    }
+
+    .constraint {
+        font-size: 0.9rem;
+        color: #666;
+        margin-bottom: 1rem;
+    }
+
+    .selector {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 1rem;
+        margin: 1rem 0;
+    }
+
+    .btn-increment, .btn-decrement {
+        width: 40px;
+        height: 40px;
+        border: 1px solid #0066cc;
+        background: #0066cc;
+        color: white;
+        border-radius: 50%;
+        font-size: 1.5rem;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .btn-increment:hover:not(:disabled), .btn-decrement:hover:not(:disabled) {
+        background: #0052a3;
+    }
+
+    .btn-increment:disabled, .btn-decrement:disabled {
+        background: #ccc;
+        border-color: #ccc;
+        cursor: not-allowed;
+    }
+
+    .count {
+        font-size: 1.5rem;
+        font-weight: bold;
+        min-width: 40px;
+        text-align: center;
+    }
+
+    .warning {
+        font-size: 0.85rem;
+        color: #dc3545;
+        margin-top: 0.5rem;
+    }
+
+    .summary-card {
+        background: white;
+        border: 2px solid #0066cc;
+        border-radius: 8px;
+        padding: 2rem;
+        margin-top: 2rem;
+    }
+
+    .summary-card h2 {
+        margin-top: 0;
+        color: #333;
+    }
+
+    .summary-lines {
+        margin: 1.5rem 0;
+    }
+
+    .summary-line {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.5rem 0;
+    }
+
+    .summary-line.total {
+        font-size: 1.3rem;
+        padding-top: 1rem;
+    }
+
+    .amount {
+        color: #0066cc;
+    }
+
+    hr {
+        border: none;
+        border-top: 1px solid #dee2e6;
+        margin: 1rem 0;
+    }
+
+    .btn-confirm {
+        width: 100%;
+        padding: 1rem;
+        background: #28a745;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 1.1rem;
+        font-weight: bold;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+
+    .btn-confirm:hover:not(:disabled) {
+        background: #218838;
+    }
+
+    .btn-confirm:disabled {
+        background: #6c757d;
+        cursor: not-allowed;
+    }
+
+    .message {
+        margin-top: 1rem;
+        padding: 1rem;
+        border-radius: 8px;
+        text-align: center;
+    }
+
+    .message.success {
+        background: #d4edda;
+        color: #155724;
+        border: 1px solid #c3e6cb;
+    }
+
+    .message.error {
+        background: #f8d7da;
+        color: #721c24;
+        border: 1px solid #f5c6cb;
+    }
+</style>
